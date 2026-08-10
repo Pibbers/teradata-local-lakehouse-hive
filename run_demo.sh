@@ -214,17 +214,19 @@ sed "s/{{SNAPSHOT_5_TS}}/$SNAP5_TS/g" sql/teradata/06_otf_read_validation.sql > 
 run_bteq "06 — OTF read + time travel validation"  "$rendered_06"
 rm -f "$rendered_06"
 
+run_bteq "07 — OTF write-back (Teradata → Iceberg)" sql/teradata/07_otf_writeback.sql
+
 # ── Done ──────────────────────────────────────────────────────
 hr
 echo -e "${BOLD}Demo complete.${RESET}\n"
 echo "MinIO Console : http://$HOST_IP:$MINIO_CONSOLE_PORT"
 echo "  raw/sales_events/2024/...                  (NOS — 7 Parquet files)"
 echo "  raw/sales_events_north_export/             (NOS write-back)"
-echo "  iceberg/warehouse/demo/sales_events/       (Iceberg table)"
+echo "  iceberg/warehouse/demo/sales_events/       (Iceberg table — now incl. Teradata-written rows)"
 echo ""
 echo "Teradata objects created in: $TD_HOST"
 echo "  lakehouse_demo.sales_events_nos            (NOS foreign table)"
 echo "  lakehouse_demo.sales_events_td             (native table loaded from NOS + OTF)"
-echo "  lakehouse_iceberg.demo.sales_events        (OTF DATALAKE — 3-part ref)"
+echo "  lakehouse_iceberg.demo.sales_events        (OTF DATALAKE — 3-part ref, read + written by Teradata)"
 echo ""
 echo "To reset and re-run: ./reset_demo.sh"

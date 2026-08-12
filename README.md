@@ -22,6 +22,8 @@ This project provides a containerized lakehouse foundation that integrates:
 
 See [docs/demo-walkthrough.md](docs/demo-walkthrough.md) for a full explanation of each demo step, what objects are created, and what to look for in the output.
 
+If you're extending or debugging the MinIO + Hive Metastore side of the stack, see [docs/minio-hms-iceberg-notes.md](docs/minio-hms-iceberg-notes.md) for the build issues encountered getting HMS to act as a working Iceberg catalog against MinIO (required jars, S3 URI scheme quirks, locking, startup ordering).
+
 ```bash
 ./run_demo.sh    # run the full demo end-to-end
 ./reset_demo.sh  # tear down and re-run cleanly
@@ -156,7 +158,8 @@ docker compose down
 │       └── hive-site.xml
 ├── docs/
 │   ├── demo-walkthrough.md      # Step-by-step demo explanation
-│   └── setup-td-express-20.md  # TDExpress OTF configuration guide
+│   ├── setup-td-express-20.md  # TDExpress OTF configuration guide
+│   └── minio-hms-iceberg-notes.md  # MinIO + Hive Metastore build notes
 ├── scripts/
 │   ├── generate_data.py         # Generates Parquet data → MinIO
 │   └── create_iceberg.py        # Creates Iceberg table in Hive Metastore

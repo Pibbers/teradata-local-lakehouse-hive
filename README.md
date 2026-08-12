@@ -31,7 +31,7 @@ If you're extending or debugging the MinIO + Hive Metastore side of the stack, s
 
 ## Teradata Express setup
 
-If you are using [**Teradata Express (TDExpress v20)**](https://downloads.teradata.com/download/database/teradata-express/vmware) as the Teradata instance, additional one-time configuration is required to enable Open Table Format (OTF) support for Demos 05–06.
+If you are using [**Teradata Express (TDExpress v20)**](https://downloads.teradata.com/download/database/teradata-express/vmware) as the Teradata instance, additional one-time configuration is required to enable Open Table Format (OTF) support for Demos 05–07.
 
 See [docs/setup-td-express-20.md](docs/setup-td-express-20.md) for the full configuration guide, including:
 
@@ -170,7 +170,8 @@ docker compose down
 │   ├── 03_nos_read_validation.sql
 │   ├── 04_nos_writeback.sql
 │   ├── 05_otf_setup.sql
-│   └── 06_otf_read_validation.sql
+│   ├── 06_otf_read_validation.sql
+│   └── 07_otf_writeback.sql
 ├── data/                        # Local data staging (mounted into TPT container)
 └── tpt/                         # TPT scripts and build artefacts (mounted into TPT container)
 ```

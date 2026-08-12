@@ -27,6 +27,15 @@ ORDER BY total_amount DESC;
 --    (sales_events_td must exist from 03_nos_read_validation.sql)
 --    Explicit column list required: sales_events_td was created from NOS and
 --    includes virtual path columns (Location, dir1-dir4, var5) not in Iceberg.
+--
+--    Idempotent load: OTF-inserted rows leave the NOS virtual column Location
+--    NULL, whereas the base NOS-loaded rows have it populated. Removing any
+--    previously OTF-loaded July-01 rows first means re-running this script
+--    always converges on 45,000 rows instead of growing by 10,000 each run.
+DELETE FROM lakehouse_demo.sales_events_td
+WHERE  event_date = DATE '2024-07-01'
+  AND  Location IS NULL;
+
 INSERT INTO lakehouse_demo.sales_events_td
   (event_id, event_ts, event_date, event_hour, customer_id, product_id, amount, channel, region)
 SELECT event_id, event_ts, event_date, event_hour, customer_id, product_id, amount, channel, region
@@ -43,12 +52,17 @@ SELECT * FROM TD_SNAPSHOTS(ON lakehouse_iceberg.demo.sales_events) AS snapshots;
 -- 5. Table operation history
 SELECT * FROM TD_HISTORY(ON lakehouse_iceberg.demo.sales_events) AS history;
 
--- 6. Time travel — query as of the 5th snapshot (first 5 of 7 appends = 25,000 rows).
---    Snapshots were written at 15:04:02–15:04:04 today; at 15:04:03 the 5th snapshot
---    is the latest one AT OR BEFORE that second, so we expect 25,000 rows.
+-- 6. Time travel — query the table as of the 5th of its 7 snapshots
+--    (first 5 appends = 25,000 rows). pyiceberg stamps every snapshot with its
+--    real commit wall-clock time, so a hard-coded literal would only ever match
+--    one specific run. run_demo.sh resolves the 5th snapshot's commit time from
+--    TD_SNAPSHOTS at run time and substitutes it for the {{SNAPSHOT_5_TS}}
+--    placeholder below (millisecond precision is required because the appends
+--    commit sub-second apart). Running this file outside run_demo.sh therefore
+--    needs the placeholder replaced with a real snapshot timestamp.
 SELECT COUNT(*) AS rows_at_snapshot_5
 FROM   lakehouse_iceberg.demo.sales_events
-FOR SNAPSHOT AS OF TIMESTAMP '2026-06-30 15:04:03';
+FOR SNAPSHOT AS OF TIMESTAMP '{{SNAPSHOT_5_TS}}';
 
 -- 7. Cross-source comparison: NOS count vs Iceberg count
 --    Note: NOS table covers /raw/ root so picks up sales_events_north_export/ too.

@@ -1,6 +1,9 @@
 # Environment — never commit real credentials
 .env
 
+# Python virtual environment
+.venv/
+
 # Editor
 .vscode/
 *.swp

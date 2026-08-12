@@ -150,6 +150,7 @@ def main():
             "write.parquet.compression-codec":    "snappy",
             "write.target-file-size-bytes":       "134217728",
             "format-version":                     "2",
+            "engine.hive.lock-enabled":           "false",
         },
     )
     print(f"Created table: {identifier}")

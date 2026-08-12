@@ -7,7 +7,7 @@ This document explains each step of the end-to-end lakehouse demo, what it does,
 The demo shows two ways Teradata can access data stored in object storage:
 
 - **NOS (Native Object Store)** — Teradata reads raw Parquet files directly using a foreign table, and writes back using the `WRITE_NOS` table value function.
-- **OTF (Open Table Format)** — Teradata reads an Iceberg table registered in Hive Metastore via a `DATALAKE` object, including metadata inspection and time travel.
+- **OTF (Open Table Format)** — Teradata reads an Iceberg table registered in Hive Metastore via a `DATALAKE` object, including metadata inspection and time travel, and writes new rows straight back into the Iceberg table with a native `INSERT`.
 
 Running `./run_demo.sh` executes all six stages in order. Each stage is described below.
 
@@ -86,7 +86,7 @@ The `PATHPATTERN` on the NOS foreign table maps these folder levels to virtual c
 
 **Script:** `scripts/create_iceberg.py`
 
-Creates an Iceberg table `demo.sales_events` in the Hive Metastore and writes data files to the Iceberg warehouse in MinIO at `s3://iceberg/warehouse/demo/sales_events/`. The table contains 7 snapshots (one per append batch) covering events for `2024-07-01` (~10,000 rows total).
+Creates an Iceberg table `demo.sales_events` in the Hive Metastore and writes data files to the Iceberg warehouse in MinIO at `s3://iceberg/warehouse/demo/sales_events/`. The table is written as 7 append batches (one snapshot each) covering events from `2024-06-29` through `2024-07-01` — the same slots as the NOS data — for ~35,000 rows total (5,000 per snapshot). Of these, the two `2024-07-01` slots (~10,000 rows) are the ones loaded into a native table in Demo 06.
 
 This table is accessed by Teradata through the `DATALAKE` object created in Demo 05.
 
@@ -225,13 +225,35 @@ Validates OTF access and demonstrates Iceberg-specific features not available wi
 
 Runs seven queries in sequence:
 
-1. **Row count** — counts all rows in the Iceberg table via OTF. Expects ~10,000 rows (July-01 data only).
+1. **Row count** — counts all rows in the Iceberg table via OTF (unfiltered). Expects ~35,000 rows (7 snapshots × 5,000).
 2. **Filtered aggregate** — queries by `event_date` range. Unlike NOS partition pruning (which uses folder names), Iceberg uses manifest files and column statistics for efficient predicate pushdown.
 3. **Load July-01 data into native table** — inserts the Iceberg rows into `sales_events_td` (which already holds ~35,000 NOS rows). After this step, `sales_events_td` contains ~45,000 rows. An explicit column list is required because `sales_events_td` was originally created from the NOS foreign table and includes virtual path columns (`Location`, `dir1`–`dir4`, `var5`) that do not exist in the Iceberg table.
 4. **Snapshot history** — queries `TD_SNAPSHOTS()` to list all available Iceberg snapshots. Expects 7 snapshots (one per batch written by `create_iceberg.py`).
 5. **Operation history** — queries `TD_HISTORY()` to show the table operation log.
-6. **Time travel** — queries the table `FOR SNAPSHOT AS OF TIMESTAMP` targeting the point in time after the 5th snapshot. Expects 25,000 rows (5 × 5,000 rows per batch).
+6. **Time travel** — queries the table `FOR SNAPSHOT AS OF TIMESTAMP` targeting the 5th snapshot. The timestamp is a `{{SNAPSHOT_5_TS}}` placeholder that `run_demo.sh` resolves from `TD_SNAPSHOTS()` at runtime (see Known Limitations). Expects 25,000 rows (5 × 5,000 rows per batch).
 7. **Cross-source comparison** — union of NOS and Iceberg row counts in a single result. Note that the NOS table (`/raw/`) covers both the original `sales_events/` files and the `sales_events_north_export/` write-back directory, so its count will be higher than the raw 35,000.
+
+---
+
+### Demo 07 — OTF Write-back (Teradata → Iceberg)
+
+**File:** `sql/teradata/07_otf_writeback.sql`
+
+The OTF counterpart to Demo 04. Where Demo 04 wrote raw Parquet via the `WRITE_NOS` TVF, this step has Teradata perform a native `INSERT` directly into the Iceberg-format `DATALAKE` table. Teradata commits a **new Iceberg snapshot** to the HMS-registered table, so any other Iceberg reader (pyiceberg, Spark, Trino) sees the Teradata-written rows immediately.
+
+The rows written here are tagged with `channel = 'TD_WRITE'` (generated data only uses `ONLINE`/`STORE`/`APP`) and a new `event_date` of `2024-07-02` (no generated slot uses it), and their `event_id`s are offset by 900,000,000 to avoid primary-key collisions.
+
+Runs seven queries in sequence:
+
+1. **Baseline snapshot count** — `TD_SNAPSHOTS()` before the write. Expects 7 snapshots (one per batch from `create_iceberg.py`).
+2. **Baseline row count** — Iceberg row count before the write. Expects 35,000 rows.
+3. **Idempotent cleanup** — `DELETE` of any rows a previous run of this step wrote (`channel = 'TD_WRITE'`), so re-running converges instead of duplicating. The delete is itself an OTF write and commits its own snapshot when it removes rows.
+4. **`INSERT` into Iceberg** — writes the ~10,000 July-01 rows from `sales_events_td` back into the Iceberg table restamped onto `2024-07-02` with the `TD_WRITE` marker.
+5. **Verify row count** — Iceberg row count after the write. Expects 45,000 rows (35,000 + 10,000 written).
+6. **Read-back** — selects only the `TD_WRITE` rows through the OTF table, proving the round-trip Teradata → Iceberg → Teradata.
+7. **Snapshot + history** — `TD_SNAPSHOTS()` / `TD_HISTORY()` show the new snapshot(s) Teradata committed (one for the `INSERT`, plus one for the `DELETE` on re-runs where prior rows existed).
+
+> **Note:** On a clean `./run_demo.sh` run, `create_iceberg.py` recreates the Iceberg table from scratch, so the DELETE in step 3 finds nothing and the counts above hold exactly. Running this file standalone against an already-written table converges to the same 45,000 rows thanks to the idempotent cleanup.
 
 ---
 
@@ -248,7 +270,7 @@ Runs seven queries in sequence:
 | `TD_SERVER_DB.hms_catalog_auth` | Authorization | Teradata |
 | `TD_SERVER_DB.minio_storage_auth` | Authorization | Teradata |
 | `lakehouse_iceberg` | DATALAKE | Teradata → HMS + MinIO `iceberg/` |
-| `demo.sales_events` | Iceberg table | HMS catalog, data in MinIO |
+| `demo.sales_events` | Iceberg table | HMS catalog, data in MinIO (read **and** written by Teradata) |
 | `raw/sales_events/` | Parquet files | MinIO (7 files, ~35,000 rows) |
 | `raw/sales_events_north_export/` | Parquet files | MinIO (NOS write-back, NORTH region) |
 | `iceberg/warehouse/demo/sales_events/` | Iceberg data + metadata | MinIO |
@@ -257,7 +279,6 @@ Runs seven queries in sequence:
 
 ## Known Limitations
 
-- **OTF write-back is not supported** in this environment (TD 20.00.28.81). Writing from Teradata into an Iceberg table via `INSERT INTO lakehouse_iceberg.demo.sales_events` triggers a database engine bug. NOS write-back (`WRITE_NOS`) works correctly.
 - The MinIO host and port are hardcoded in `sql/teradata/02_nos_foreign_table.sql`, `04_nos_writeback.sql`, and `05_otf_setup.sql` because `WITH OVERRIDE LOCATION ENDPOINT` is not supported on this version. Update these files if `HOST_IP` changes.
 - If the demo fails in step 04, verify the MinIO host:port embedded in `sql/teradata/04_nos_writeback.sql` matches the Docker host IP configured in `.env`.
-- The time travel query in Demo 06 uses a hardcoded timestamp. If you regenerate the Iceberg table, update the timestamp in `06_otf_read_validation.sql` to match the new snapshot times shown by `TD_SNAPSHOTS()`.
+- The time travel query in Demo 06 targets a real snapshot commit time, which changes every time the Iceberg table is regenerated. `run_demo.sh` handles this automatically: it resolves the 5th snapshot's commit timestamp from `TD_SNAPSHOTS()` at runtime and substitutes it for the `{{SNAPSHOT_5_TS}}` placeholder in `06_otf_read_validation.sql`. If you run that file standalone (outside `run_demo.sh`), replace the placeholder with an actual timestamp from `TD_SNAPSHOTS()` first.

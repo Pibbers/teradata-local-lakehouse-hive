@@ -69,6 +69,10 @@ run_bteq() {
 
   docker compose exec -T tpt bash -c "cat > $tmpfile" < "$file"
 
+  # Capture BTEQ's exit code without tripping `set -e`/`pipefail`: the `|| rc=$?`
+  # keeps a non-zero pipeline from aborting the script here, so the rc<=4
+  # (warnings) tolerance and per-step failure hints below actually run.
+  local rc=0
   {
     printf ".SET WIDTH 200;\n"
     printf ".SET FORMAT ON;\n"
@@ -76,8 +80,7 @@ run_bteq() {
     printf ".RUN FILE %s\n" "$tmpfile"
     printf ".LOGOFF;\n"
     printf ".EXIT;\n"
-  } | docker compose exec -T tpt bteq
-  local rc=$?
+  } | docker compose exec -T tpt bteq || rc=$?
 
   docker compose exec -T tpt rm -f "$tmpfile"
 
@@ -91,6 +94,32 @@ run_bteq() {
     fi
     fail "$desc — BTEQ exited with code $rc"
   fi
+}
+
+# ── Snapshot timestamp resolver ───────────────────────────────
+# Iceberg stamps each snapshot with its real commit time, so the time-travel
+# demo (06) can't use a hard-coded literal. Return the Nth snapshot's commit
+# timestamp in chronological order, at millisecond precision (appends commit
+# sub-second apart, so whole-second precision can't isolate a single snapshot).
+snapshot_ts_at() {
+  local n="$1" ms
+  # TD_SNAPSHOTS.snapshotTimestamp is only second-precision; the milliseconds
+  # live in timestampMSecs (epoch millis, UTC). Pull the Nth row's timestampMSecs
+  # (BTEQ request echo off so only the 13-digit value prints) ...
+  ms=$(
+    {
+      printf ".SET WIDTH 200;\n"
+      printf ".SET TITLEDASHES OFF;\n"
+      printf ".SET ECHOREQ OFF;\n"
+      printf ".LOGON %s/%s,%s;\n" "$TD_HOST" "$TD_USER" "$TD_PASSWORD"
+      printf "SELECT ms FROM (SELECT timestampMSecs AS ms, ROW_NUMBER() OVER (ORDER BY timestampMSecs) AS rn FROM TD_SNAPSHOTS(ON lakehouse_iceberg.demo.sales_events) AS s) x WHERE rn = %s;\n" "$n"
+      printf ".LOGOFF;\n.EXIT;\n"
+    } | docker compose exec -T tpt bteq 2>&1 | grep -oE '[0-9]{13}' | head -1
+  )
+  [[ -n "$ms" ]] || return 1
+  # ... and render it as a millisecond-precision UTC timestamp literal, which is
+  # the frame Teradata's FOR SNAPSHOT AS OF clause interprets.
+  python3 -c "import datetime; print(datetime.datetime.fromtimestamp($ms/1000, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S.%f')[:-3])"
 }
 
 # ── 1. Docker services ────────────────────────────────────────
@@ -171,7 +200,21 @@ run_bteq "02 — NOS foreign table"                  sql/teradata/02_nos_foreign
 run_bteq "03 — NOS read + load to native table"    sql/teradata/03_nos_read_validation.sql
 run_bteq "04 — NOS write-back to object store"     sql/teradata/04_nos_writeback.sql
 run_bteq "05 — OTF DATALAKE setup"                 sql/teradata/05_otf_setup.sql
-run_bteq "06 — OTF read + time travel validation"  sql/teradata/06_otf_read_validation.sql
+
+# 06 uses a time-travel query whose timestamp must match a real snapshot
+# commit time; resolve the 5th snapshot now and render it into the SQL.
+info "Resolving 5th snapshot commit time for the time-travel query..."
+SNAP5_TS="$(snapshot_ts_at 5)" || true
+if [[ -z "${SNAP5_TS:-}" ]]; then
+  fail "Could not resolve the 5th snapshot timestamp from TD_SNAPSHOTS"
+fi
+ok "5th snapshot committed at $SNAP5_TS"
+rendered_06="/tmp/06_otf_read_validation.rendered.sql"
+sed "s/{{SNAPSHOT_5_TS}}/$SNAP5_TS/g" sql/teradata/06_otf_read_validation.sql > "$rendered_06"
+run_bteq "06 — OTF read + time travel validation"  "$rendered_06"
+rm -f "$rendered_06"
+
+run_bteq "07 — OTF write-back (Teradata → Iceberg)" sql/teradata/07_otf_writeback.sql
 
 # ── Done ──────────────────────────────────────────────────────
 hr
@@ -179,11 +222,11 @@ echo -e "${BOLD}Demo complete.${RESET}\n"
 echo "MinIO Console : http://$HOST_IP:$MINIO_CONSOLE_PORT"
 echo "  raw/sales_events/2024/...                  (NOS — 7 Parquet files)"
 echo "  raw/sales_events_north_export/             (NOS write-back)"
-echo "  iceberg/warehouse/demo/sales_events/       (Iceberg table)"
+echo "  iceberg/warehouse/demo/sales_events/       (Iceberg table — now incl. Teradata-written rows)"
 echo ""
 echo "Teradata objects created in: $TD_HOST"
 echo "  lakehouse_demo.sales_events_nos            (NOS foreign table)"
 echo "  lakehouse_demo.sales_events_td             (native table loaded from NOS + OTF)"
-echo "  lakehouse_iceberg.demo.sales_events        (OTF DATALAKE — 3-part ref)"
+echo "  lakehouse_iceberg.demo.sales_events        (OTF DATALAKE — 3-part ref, read + written by Teradata)"
 echo ""
 echo "To reset and re-run: ./reset_demo.sh"

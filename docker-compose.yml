@@ -26,7 +26,6 @@ services:
   # ─── MinIO (S3-compatible object store) ────────────────────
   minio:
     image: docker.io/pgsty/silo:latest
-#    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     hostname: minio-server
     networks: [demo-net]
     restart: unless-stopped
@@ -49,7 +48,6 @@ services:
 
   # ─── MinIO bucket initialisation ───────────────────────────
   minio-init:
-#    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     image: docker.io/pgsty/silo:latest    
     networks: [demo-net]
     container_name: minio-init

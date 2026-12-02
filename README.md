@@ -12,7 +12,7 @@ This project provides a containerized lakehouse foundation that integrates:
 
 ### Why Silo?
 
-[PGSTY Silo](https://github.com/pgsty/silo) is an independently maintained, community fork of the MinIO object-storage server. It continues the MinIO-compatible S3 API and storage format, with maintained server releases after upstream MinIO community distribution ended. This project uses the pinned image `docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z`; NOS and OTF connectivity have been tested with a Teradata Express instance.
+[PGSTY Silo](https://github.com/pgsty/silo) is an independently maintained, community fork of the MinIO object-storage server. It continues the MinIO-compatible S3 API and storage format, with maintained server releases after upstream MinIO community distribution ended. This project uses the pinned image `docker.io/pgsty/silo:latest`; NOS and OTF connectivity have been tested with a Teradata Express instance.
 
 The Compose service and some configuration and SQL authorization names still say `minio` or `MINIO_*` for compatibility with the existing scripts and Teradata configuration. They connect to Silo; those names do not indicate that the upstream MinIO image is being used. For details and migration considerations, see the [Silo migration guide](https://silo.pgsty.com/compatibility/migration/).
 
@@ -116,7 +116,7 @@ docker compose down
 
 - **API Endpoint:** `http://localhost:9000` (or configured `MINIO_API_PORT`)
 - **Console UI:** `http://localhost:9001` (or configured `MINIO_CONSOLE_PORT`)
-- **Image:** `docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z`
+- **Image:** `docker.io/pgsty/silo:latest`
 - **Credentials:** configured with `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` (defaults: minioadmin / minioadmin)
 - **Storage Location:** Docker volume `minio-data:/data`
 

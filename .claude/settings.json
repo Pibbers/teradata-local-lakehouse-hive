@@ -48,7 +48,9 @@
       "Bash(curl -s \"https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-hive-runtime/maven-metadata.xml\")",
       "Bash(curl -sI \"https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-hive-runtime/1.6.1/iceberg-hive-runtime-1.6.1.jar\")",
       "Bash(sort -k4)",
-      "Bash(python3 -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\('format-version:', d.get\\('format-version'\\)\\); print\\('table-uuid:', d.get\\('table-uuid'\\)\\); print\\('location:', d.get\\('location'\\)\\)\")"
+      "Bash(python3 -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\('format-version:', d.get\\('format-version'\\)\\); print\\('table-uuid:', d.get\\('table-uuid'\\)\\); print\\('location:', d.get\\('location'\\)\\)\")",
+      "Bash(git -C /home/pi255002/projects/teradata-local-lakehouse-hive log --oneline --follow -- docker/hive-metastore/Dockerfile)",
+      "Bash(git -C /home/pi255002/projects/teradata-local-lakehouse-hive log -p --follow -- docker/hive-metastore/Dockerfile)"
     ]
   }
 }

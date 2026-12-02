@@ -1,14 +1,20 @@
 # Teradata Local Lakehouse with Hive Metastore
 
-A Docker Compose-based development environment for building a local data lakehouse using Teradata, Apache Hive metastore, and MinIO (S3-compatible object storage).
+A Docker Compose-based development environment for building a local data lakehouse using Teradata, Apache Hive metastore, and Silo (S3-compatible object storage).
 
 ## Overview
 
 This project provides a containerized lakehouse foundation that integrates:
 - **Teradata Database** — External relational database (configured via `.env`)
-- **MinIO** — S3-compatible object storage for data lake files
+- **Silo** — S3-compatible object storage for data lake files
 - **Hive Metastore** — MySQL-backed metadata repository for cataloging data lake tables
 - **TTU (Teradata Tools & Utilities)** — Tools and scripts for efficient data movement between systems including Teradata Parallel Transporter (TPT) and Teradata BTEQ
+
+### Why Silo?
+
+[PGSTY Silo](https://github.com/pgsty/silo) is an independently maintained, community fork of the MinIO object-storage server. It continues the MinIO-compatible S3 API and storage format, with maintained server releases after upstream MinIO community distribution ended. This project uses the pinned image `docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z`; NOS and OTF connectivity have been tested with a Teradata Express instance.
+
+The Compose service and some configuration and SQL authorization names still say `minio` or `MINIO_*` for compatibility with the existing scripts and Teradata configuration. They connect to Silo; those names do not indicate that the upstream MinIO image is being used. For details and migration considerations, see the [Silo migration guide](https://silo.pgsty.com/compatibility/migration/).
 
 ## Prerequisites
 
@@ -62,7 +68,7 @@ TD_USER=<your-username>
 TD_PASSWORD=<your-password>
 TD_DATABASE=lakehouse_demo
 
-# MinIO credentials (optional, defaults provided)
+# Silo credentials (the existing MINIO_* variable names are retained)
 MINIO_ROOT_USER=minioadmin
 MINIO_ROOT_PASSWORD=minioadmin
 
@@ -80,12 +86,12 @@ pip install -r requirements.txt
 
 ### 4. Start Services
 
-Start MinIO and supporting services only:
+Start Silo and supporting services only:
 ```bash
 docker compose up -d minio minio-init
 ```
 
-Start all services (MinIO, Hive Metastore, MySQL, TPT):
+Start all services (Silo, Hive Metastore, MySQL, TPT):
 ```bash
 docker compose up -d
 ```
@@ -102,13 +108,14 @@ docker compose down
 
 ## Service Details
 
-### MinIO (S3-Compatible Object Store)
+### Silo (S3-Compatible Object Store)
 
 **Purpose:** Provides S3-compatible storage for lakehouse data files.
 
 - **API Endpoint:** `http://localhost:9000` (or configured `MINIO_API_PORT`)
 - **Console UI:** `http://localhost:9001` (or configured `MINIO_CONSOLE_PORT`)
-- **Default Credentials:** minioadmin / minioadmin
+- **Image:** `docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z`
+- **Credentials:** configured with `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` (defaults: minioadmin / minioadmin)
 - **Storage Location:** Docker volume `minio-data:/data`
 
 ### Hive Metastore
@@ -139,6 +146,8 @@ docker compose down
 
 ![Architecture Diagram](docs/Local-Lakehouse-Docker.png)
 
+The diagram retains its historical “MinIO” label for the object-store component; the running service in this project is Silo.
+
 ## Project Structure
 
 ```
@@ -158,7 +167,7 @@ docker compose down
 │   ├── demo-walkthrough.md      # Step-by-step demo explanation
 │   └── setup-td-express-20.md  # TDExpress OTF configuration guide
 ├── scripts/
-│   ├── generate_data.py         # Generates Parquet data → MinIO
+│   ├── generate_data.py         # Generates Parquet data → Silo
 │   └── create_iceberg.py        # Creates Iceberg table in Hive Metastore
 ├── sql/teradata/                # BTEQ scripts (run in order by run_demo.sh)
 │   ├── 00_setup_database.sql
@@ -175,7 +184,7 @@ docker compose down
 
 ## Common Tasks
 
-### View MinIO Console
+### View Silo Console
 
 ```bash
 open http://localhost:9001
@@ -208,7 +217,7 @@ docker compose stop minio
 
 ### Reset the Demo
 
-Drop all Teradata objects and MinIO data so the demo can be re-run cleanly:
+Drop all Teradata objects and Silo data so the demo can be re-run cleanly:
 
 ```bash
 ./reset_demo.sh
@@ -216,7 +225,7 @@ Drop all Teradata objects and MinIO data so the demo can be re-run cleanly:
 
 ### Full Environment Teardown
 
-Remove all containers and volumes (deletes all MinIO and MySQL data):
+Remove all containers and volumes (deletes all Silo and MySQL data):
 
 ```bash
 docker compose down -v
@@ -238,12 +247,12 @@ docker compose up -d
 
 ## Troubleshooting
 
-### MinIO health check fails
+### Silo health check fails
 ```bash
-# Check MinIO container logs
+# Check Silo container logs
 docker compose logs minio
 
-# Restart MinIO
+# Restart Silo
 docker compose restart minio
 ```
 
@@ -266,10 +275,10 @@ docker compose restart minio
 | `TD_USER` | ✓ | — | Teradata username |
 | `TD_PASSWORD` | ✓ | — | Teradata password |
 | `TD_DATABASE` | — | lakehouse_demo | Teradata database name |
-| `MINIO_ROOT_USER` | — | minioadmin | MinIO admin username |
-| `MINIO_ROOT_PASSWORD` | — | minioadmin | MinIO admin password |
-| `MINIO_API_PORT` | — | 9000 | MinIO API port |
-| `MINIO_CONSOLE_PORT` | — | 9001 | MinIO console port |
+| `MINIO_ROOT_USER` | — | minioadmin | Silo root username (legacy-compatible variable name) |
+| `MINIO_ROOT_PASSWORD` | — | minioadmin | Silo root password (legacy-compatible variable name) |
+| `MINIO_API_PORT` | — | 9000 | Silo S3 API port |
+| `MINIO_CONSOLE_PORT` | — | 9001 | Silo console port |
 | `HIVE_DB_HOSTNAME` | — | mysql | Hive metastore database hostname |
 | `HIVE_DB_NAME` | — | metastore | Hive metastore database name |
 | `HIVE_DB_USER` | — | hive | Hive metastore database user |

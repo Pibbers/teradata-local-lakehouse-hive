@@ -9,6 +9,8 @@ The demo shows two ways Teradata can access data stored in object storage:
 - **NOS (Native Object Store)** — Teradata reads raw Parquet files directly using a foreign table, and writes back using the `WRITE_NOS` table value function.
 - **OTF (Open Table Format)** — Teradata reads an Iceberg table registered in Hive Metastore via a `DATALAKE` object, including metadata inspection and time travel, and writes new rows straight back into the Iceberg table with a native `INSERT`.
 
+The object store is [PGSTY Silo](https://github.com/pgsty/silo), an independently maintained community fork of the MinIO server. Silo preserves MinIO-compatible S3 APIs and storage format; this project runs the pinned image `docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z`. NOS and OTF connectivity have been tested with a Teradata Express instance. Existing Compose, environment, and Teradata authorization identifiers still use `minio`/`MINIO_*` names for compatibility.
+
 Running `./run_demo.sh` executes all six stages in order. Each stage is described below.
 
 ---
@@ -22,7 +24,7 @@ docker compose up -d
 # Run the full demo
 ./run_demo.sh
 
-# Reset all Teradata objects and MinIO data to re-run cleanly
+# Reset all Teradata objects and Silo data to re-run cleanly
 ./reset_demo.sh
 ```
 
@@ -44,13 +46,13 @@ The script verifies network reachability for all three systems the demo depends 
 
 | Endpoint | Port | Purpose |
 |---|---|---|
-| `HOST_IP` | 9000 | MinIO API (NOS and OTF storage) |
+| `HOST_IP` | 9000 | Silo S3 API (NOS and OTF storage) |
 | `HOST_IP` | 9083 | Hive Metastore Thrift (OTF catalog) |
 | `TD_HOST` | 1025 | Teradata database |
 
 If any check fails, verify the relevant `.env` variable (`HOST_IP`, `TD_HOST`) and that firewall rules allow connections from the Teradata system to your Docker host.
 
-> Important: Several Teradata SQL scripts in this demo hardcode the MinIO host and port because this Teradata version does not support endpoint override. Before running, ensure `HOST_IP` in `.env` matches the Docker host IP and update the following files if needed:
+> Important: Several Teradata SQL scripts in this demo hardcode the Silo host and port because this Teradata version does not support endpoint override. Before running, ensure `HOST_IP` in `.env` matches the Docker host IP and update the following files if needed:
 > - `sql/teradata/02_nos_foreign_table.sql`
 > - `sql/teradata/04_nos_writeback.sql`
 > - `sql/teradata/05_otf_setup.sql`
@@ -67,7 +69,7 @@ The Teradata Parallel Transporter (`tpt`) container provides the `bteq` binary u
 
 **Script:** `scripts/generate_data.py`
 
-Generates synthetic `sales_events` data and uploads it to MinIO as Parquet files under the path `s3://raw/sales_events/`. Files are partitioned by date and hour:
+Generates synthetic `sales_events` data and uploads it to Silo as Parquet files under the path `s3://raw/sales_events/`. Files are partitioned by date and hour:
 
 ```
 raw/
@@ -86,7 +88,7 @@ The `PATHPATTERN` on the NOS foreign table maps these folder levels to virtual c
 
 **Script:** `scripts/create_iceberg.py`
 
-Creates an Iceberg table `demo.sales_events` in the Hive Metastore and writes data files to the Iceberg warehouse in MinIO at `s3://iceberg/warehouse/demo/sales_events/`. The table is written as 7 append batches (one snapshot each) covering events from `2024-06-29` through `2024-07-01` — the same slots as the NOS data — for ~35,000 rows total (5,000 per snapshot). Of these, the two `2024-07-01` slots (~10,000 rows) are the ones loaded into a native table in Demo 06.
+Creates an Iceberg table `demo.sales_events` in the Hive Metastore and writes data files to the Iceberg warehouse in Silo at `s3://iceberg/warehouse/demo/sales_events/`. The table is written as 7 append batches (one snapshot each) covering events from `2024-06-29` through `2024-07-01` — the same slots as the NOS data — for ~35,000 rows total (5,000 per snapshot). Of these, the two `2024-07-01` slots (~10,000 rows) are the ones loaded into a native table in Demo 06.
 
 This table is accessed by Teradata through the `DATALAKE` object created in Demo 05.
 
@@ -112,9 +114,9 @@ Object created: lakehouse_demo (database)
 
 **File:** `sql/teradata/01_nos_authorization.sql`
 
-Creates a `DEFINER TRUSTED` authorization object (`minio_nos_auth`) in `lakehouse_demo` that holds the MinIO credentials used by `CREATE FOREIGN TABLE` to authenticate NOS reads.
+Creates a `DEFINER TRUSTED` authorization object (`minio_nos_auth`) in `lakehouse_demo` that holds the Silo credentials used by `CREATE FOREIGN TABLE` to authenticate NOS reads. The authorization object's existing `minio_` name is retained for compatibility with the demo SQL.
 
-> **Note:** The Teradata version in use (TD 20.00.28.81) does not support `WITH OVERRIDE LOCATION ENDPOINT`, so the MinIO host and port are embedded directly in the `LOCATION` path in Demo 02.
+> **Note:** The Teradata version in use (TD 20.00.28.81) does not support `WITH OVERRIDE LOCATION ENDPOINT`, so the Silo host and port are embedded directly in the `LOCATION` path in Demo 02.
 
 ```
 Object created: lakehouse_demo.minio_nos_auth
@@ -126,7 +128,7 @@ Object created: lakehouse_demo.minio_nos_auth
 
 **File:** `sql/teradata/02_nos_foreign_table.sql`
 
-Creates a foreign table `sales_events_nos` that points directly at the raw Parquet files in MinIO. No data is copied — queries run against the files in place.
+Creates a foreign table `sales_events_nos` that points directly at the raw Parquet files in Silo. No data is copied — queries run against the files in place.
 
 The `PATHPATTERN` clause exposes folder levels as virtual columns:
 
@@ -167,9 +169,9 @@ Objects created: lakehouse_demo.sales_events_td
 
 **File:** `sql/teradata/04_nos_writeback.sql`
 
-Writes rows from the native table back to MinIO as Parquet using the `WRITE_NOS` table value function. Demonstrates the **reverse** data flow: Teradata → object store.
+Writes rows from the native table back to Silo as Parquet using the `WRITE_NOS` table value function. Demonstrates the **reverse** data flow: Teradata → object store.
 
-Key implementation detail: `WRITE_NOS` requires a *simplified* authorization object (plain `USER`/`PASSWORD`, no `AS DEFINER TRUSTED` clause). A second auth object `minio_write_auth` is created for this purpose.
+Key implementation detail: `WRITE_NOS` requires a *simplified* authorization object (plain `USER`/`PASSWORD`, no `AS DEFINER TRUSTED` clause). A second auth object `minio_write_auth` is created for this purpose; its existing `minio_` name is retained for compatibility with the demo SQL.
 
 The export filters `sales_events_td` to the `NORTH` region and writes Snappy-compressed Parquet files to:
 
@@ -182,7 +184,7 @@ BTEQ output shows one row per Parquet file written (one per AMP), including the 
 ```
 Objects created: lakehouse_demo.minio_write_auth
                  lakehouse_demo.sales_events_nos_out_verify
-MinIO path:      raw/sales_events_north_export/
+Silo path:       raw/sales_events_north_export/
 ```
 
 ---
@@ -191,14 +193,14 @@ MinIO path:      raw/sales_events_north_export/
 
 **File:** `sql/teradata/05_otf_setup.sql`
 
-Creates a `DATALAKE` object that connects Teradata to the Hive Metastore catalog and the Iceberg data in MinIO. This is the OTF equivalent of the NOS foreign table — a single object that provides access to any Iceberg table registered in the catalog.
+Creates a `DATALAKE` object that connects Teradata to the Hive Metastore catalog and the Iceberg data in Silo. This is the OTF equivalent of the NOS foreign table — a single object that provides access to any Iceberg table registered in the catalog.
 
 Two authorization objects are required, and they **must** be created in `TD_SERVER_DB` (not in `lakehouse_demo`):
 
 | Auth object | Purpose |
 |---|---|
 | `hms_catalog_auth` | Hive Metastore Thrift connection (credentials are `anonymous`/`anonymous` — HMS does not authenticate client connections on port 9083) |
-| `minio_storage_auth` | MinIO storage access for reading Iceberg data files |
+| `minio_storage_auth` | Silo storage access for reading Iceberg data files (legacy-compatible object name) |
 
 After setup, the Iceberg table is referenced using a three-part name:
 
@@ -264,21 +266,21 @@ Runs seven queries in sequence:
 | `lakehouse_demo` | Teradata database | Teradata |
 | `lakehouse_demo.minio_nos_auth` | Authorization | Teradata |
 | `lakehouse_demo.minio_write_auth` | Authorization | Teradata |
-| `lakehouse_demo.sales_events_nos` | NOS foreign table | Teradata → MinIO `raw/` |
-| `lakehouse_demo.sales_events_nos_out_verify` | NOS foreign table | Teradata → MinIO `raw/sales_events_north_export/` |
+| `lakehouse_demo.sales_events_nos` | NOS foreign table | Teradata → Silo `raw/` |
+| `lakehouse_demo.sales_events_nos_out_verify` | NOS foreign table | Teradata → Silo `raw/sales_events_north_export/` |
 | `lakehouse_demo.sales_events_td` | Native table | Teradata |
 | `TD_SERVER_DB.hms_catalog_auth` | Authorization | Teradata |
 | `TD_SERVER_DB.minio_storage_auth` | Authorization | Teradata |
-| `lakehouse_iceberg` | DATALAKE | Teradata → HMS + MinIO `iceberg/` |
-| `demo.sales_events` | Iceberg table | HMS catalog, data in MinIO (read **and** written by Teradata) |
-| `raw/sales_events/` | Parquet files | MinIO (7 files, ~35,000 rows) |
-| `raw/sales_events_north_export/` | Parquet files | MinIO (NOS write-back, NORTH region) |
-| `iceberg/warehouse/demo/sales_events/` | Iceberg data + metadata | MinIO |
+| `lakehouse_iceberg` | DATALAKE | Teradata → HMS + Silo `iceberg/` |
+| `demo.sales_events` | Iceberg table | HMS catalog, data in Silo (read **and** written by Teradata) |
+| `raw/sales_events/` | Parquet files | Silo (7 files, ~35,000 rows) |
+| `raw/sales_events_north_export/` | Parquet files | Silo (NOS write-back, NORTH region) |
+| `iceberg/warehouse/demo/sales_events/` | Iceberg data + metadata | Silo |
 
 ---
 
 ## Known Limitations
 
-- The MinIO host and port are hardcoded in `sql/teradata/02_nos_foreign_table.sql`, `04_nos_writeback.sql`, and `05_otf_setup.sql` because `WITH OVERRIDE LOCATION ENDPOINT` is not supported on this version. Update these files if `HOST_IP` changes.
-- If the demo fails in step 04, verify the MinIO host:port embedded in `sql/teradata/04_nos_writeback.sql` matches the Docker host IP configured in `.env`.
+- The Silo host and port are hardcoded in `sql/teradata/02_nos_foreign_table.sql`, `04_nos_writeback.sql`, and `05_otf_setup.sql` because `WITH OVERRIDE LOCATION ENDPOINT` is not supported on this version. Update these files if `HOST_IP` changes.
+- If the demo fails in step 04, verify the Silo host:port embedded in `sql/teradata/04_nos_writeback.sql` matches the Docker host IP configured in `.env`.
 - The time travel query in Demo 06 targets a real snapshot commit time, which changes every time the Iceberg table is regenerated. `run_demo.sh` handles this automatically: it resolves the 5th snapshot's commit timestamp from `TD_SNAPSHOTS()` at runtime and substitutes it for the `{{SNAPSHOT_5_TS}}` placeholder in `06_otf_read_validation.sql`. If you run that file standalone (outside `run_demo.sh`), replace the placeholder with an actual timestamp from `TD_SNAPSHOTS()` first.

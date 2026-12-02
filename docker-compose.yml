@@ -25,7 +25,8 @@ volumes:
 services:
   # ─── MinIO (S3-compatible object store) ────────────────────
   minio:
-    image: minio/minio:latest
+    image: docker.io/pgsty/silo:latest
+#    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     hostname: minio-server
     networks: [demo-net]
     restart: unless-stopped
@@ -39,7 +40,7 @@ services:
     volumes:
       - minio-data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "silo", "healthcheck", "ready"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -48,7 +49,8 @@ services:
 
   # ─── MinIO bucket initialisation ───────────────────────────
   minio-init:
-    image: minio/mc:latest
+#    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    image: docker.io/pgsty/silo:latest    
     networks: [demo-net]
     container_name: minio-init
     restart: "no"

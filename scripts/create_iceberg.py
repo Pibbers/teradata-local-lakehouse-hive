@@ -9,6 +9,9 @@ Table properties:
   write.object-storage.enabled = true   (avoids Hive-style key=value partition paths)
   write.format.default          = parquet
   write.parquet.compression-codec = snappy
+  write.avro.compression-codec    = null  (uncompressed manifests; TD 20.00.31 OTF
+                                           fails on pyiceberg's default gzip/deflate
+                                           manifests with error 4905/4952)
 
 Usage:
     pip install -r requirements.txt
@@ -148,6 +151,10 @@ def main():
         properties={
             "write.format.default":               "parquet",
             "write.parquet.compression-codec":    "snappy",
+            # Teradata 20.00.31 OTF cannot read deflate-compressed Avro
+            # manifests once a table has more than one snapshot ("Error while
+            # decompressing AVRO data"). Write manifests uncompressed.
+            "write.avro.compression-codec":       "null",
             "write.target-file-size-bytes":       "134217728",
             "format-version":                     "2",
             "engine.hive.lock-enabled":           "false",

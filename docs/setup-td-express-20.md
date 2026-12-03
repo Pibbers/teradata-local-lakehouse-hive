@@ -28,15 +28,15 @@ All DBS Control flags are set via `dbscontrol`. The sections below explain every
 | Flag | Category | Name | Value | Default |
 |------|----------|------|-------|---------|
 | 732 | Internal | JavaOTFFlags | 0 | — |
-| 733 | Internal | NativeOTFFlags | 1 | — |
+| 733 | Internal | NativeOTFFlags | 0 | — |
 | 282 | NOS | DisableMOTF | FALSE | TRUE |
 | 245 | Internal | ColumnarPurchased | TRUE | FALSE |
 
 **Flag 732 — JavaOTFFlags = 0**
 Enables the Java-based Open Table Format engine. Setting this to `0` (all sub-bits active) turns on both Iceberg read/write and Delta Lake read/write. The flag is a bitmask: bit 0 = disable Iceberg reads, bit 1 = disable Iceberg writes, bit 2 = disable Delta reads, bit 3 = disable Delta writes (value 15 = everything off). Without this flag, queries against `DATALAKE` objects — the OTF access mechanism — will fail at the engine level. Note: Iceberg tables are accessed via `CREATE DATALAKE` + 3-level dot notation (`my_datalake.my_db.my_table`), not via `CREATE FOREIGN TABLE`.
 
-**Flag 733 — NativeOTFFlags = 1**
-Enables the native (C++) OTF reader used for Iceberg scan operations. Setting to `0` activates Iceberg read support in the native execution path. This flag works alongside 732; disabling it forces all reads through the slower Java path.  On TDExpress v20.00.28.x, the native OTF reader is not fully supported; it is recommended to leave this at `1` (disabled) for now. Future releases will improve native OTF support.
+**Flag 733 — NativeOTFFlags = 0**
+Enables the native (C++) OTF reader used for Iceberg scan operations. Setting to `0` activates Iceberg read support in the native execution path. This flag works alongside 732; disabling it forces all reads through the slower Java path. It is recommended to leave this at `0` (enabled) for now. Future releases will improve native OTF support.
 
 **Flag 282 — DisableMOTF = FALSE**
 Controls Managed Open Table Format — the layer that handles OTF metadata and write coordination. `FALSE` means "do NOT disable MOTF", i.e., MOTF is active. Without this, Iceberg write operations (INSERT, UPDATE, DELETE on DATALAKE tables) are rejected. Note: MERGE/UPSERT are not supported on OTF tables regardless of this flag.
@@ -190,9 +190,12 @@ cd /opt/teradata/tdotf/lib/scripts
 ```bash
 dbscontrol
 
+# Allow modifying of internal flags
+modify internal = true 
+
 # OTF feature flags
 modify internal 732=0
-modify internal 733=1
+modify internal 733=0
 modify nos 282=FALSE
 modify internal 245=TRUE
 
@@ -362,3 +365,5 @@ Look for: `TD_OTF_USER logon failed` (credentials wrong), `object already exists
 | Error 7583 — JVM unresponsive | OTF JVM hung | Use SQLJ.ServerControl cycle (Diagnostic 3) |
 | `install.sh` fails with TD_OTF_USER logon error | B/G upgrade or re-run with stale credentials | Check install.log; ensure `dbc` password is correct and TD is reachable from node |
 | Poor NOS/OTF query performance | Optimizer flags missing | Apply full optimizer block |
+| Error 4905 `Native Object Store Parquet Error while decompressing data` or 4952 `Exception while building manifest file descriptors: Error while decompressing AVRO data` on `SELECT` from a DATALAKE table, while `COUNT(*)` and NOS reads of the same Parquet files work (seen on 20.00.31.105) | OTF cannot read gzip/deflate-compressed Avro manifests once the table has more than one snapshot. pyiceberg writes gzip manifests by default. The 4905 message wrongly blames the Parquet data. Flag 733 and manifest merging make no difference | Create the table with `write.avro.compression-codec = null` (set in `scripts/create_iceberg.py`) and recreate it. Existing tables keep failing until rewritten |
+| Error 4905 / 4952 on a DATALAKE table whose Parquet data files use GZIP or ZSTD | The OTF data reader supports only Snappy and uncompressed Parquet | Write data with `write.parquet.compression-codec = snappy` |

@@ -2,8 +2,13 @@ FROM apache/hive:4.0.0
 
 USER root
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends wget ca-certificates gettext \
+RUN find /etc/apt -type f \( -name "*.list" -o -name "*.sources" \) \
+        -exec sed -i \
+        -e 's|deb.debian.org/debian-security|archive.debian.org/debian-security|g' \
+        -e 's|deb.debian.org/debian|archive.debian.org/debian|g' {} + \
+    && apt-get -o Acquire::Check-Valid-Until=false update \
+    && apt-get install -y --no-install-recommends \
+        wget ca-certificates gettext \
     && rm -rf /var/lib/apt/lists/*
 
 # MySQL JDBC driver is required for the metastore to connect to the MySQL backend.
